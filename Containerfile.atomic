@@ -2,7 +2,7 @@
 # Atomic image: read-only /usr, ostree/composefs, atomic updates + rollback.
 # Kernel/modules/firmware come from the official ClockworkPi image so the
 # drivers and overlays match.
-FROM quay.io/fedora/fedora-kinoite:44
+FROM quay.io/fedora/fedora-kinoite:45
 
 # Build context (prepared by the workflow), staged in /tmp and removed at the end.
 COPY cm4/vmlinuz     /tmp/cm4/vmlinuz
