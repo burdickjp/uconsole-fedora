@@ -6,10 +6,16 @@ on:
   workflow_dispatch:
 
 env:
-  IMG_URL: http://dl.clockworkpi.com/uConsole_CM4_v3.1_64bit.img.bz2
-  IMG_MD5: 1b31b501d11d95da7f1380d50d47a8a9
-  KVER: 6.12.62-v8+
-  R2_ENDPOINT: https://0fad92fab7b77c778f87fcd86efdb5c0.r2.cloudflarestorage.com
+  # ak-rex Debian 13 Trixie image (kernel 7.1.4). Copy the URL from
+  # https://images.ak-rex.com -> ClockworkPi uConsole/DevTerm -> Debian Trixie.
+  # TODO: fill in the real URL; it is a .img.xz (not .img.bz2).
+  IMG_URL:
+  # md5 of the downloaded .xz file. Compute with: md5sum <file>.img.xz
+  IMG_MD5:
+  # Informational; the extraction step auto-detects the 7.1.4 module dir from
+  # the image and exports the exact string to GITHUB_ENV.
+  KVER: 7.1.4-v8+
+  R2_ENDPOINT:
   R2_BUCKET: uconsole-fedora
 
 jobs:
@@ -44,7 +50,7 @@ jobs:
           else
             P='${{ steps.filter.outputs.plain }}'; A='${{ steps.filter.outputs.atomic }}'
           fi
-          echo "plain=$P"  >> "$GITHUB_OUTPUT"
+          echo "plain=$P" >> "$GITHUB_OUTPUT"
           echo "atomic=$A" >> "$GITHUB_OUTPUT"
           echo "== plain: $P | atomic: $A =="
 
@@ -64,28 +70,40 @@ jobs:
         uses: actions/cache@v4
         with:
           path: cm4
-          key: cm4-parts-v3-${{ env.IMG_MD5 }}
+          key: cm4-parts-v4-akrex-${{ env.IMG_MD5 }}
 
-      - name: Download official image + extract parts
+      - name: Download ak-rex image + extract parts
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           set -eux
-          curl -fL "$IMG_URL" -o official.img.bz2
-          echo "$IMG_MD5  official.img.bz2" | md5sum -c -
-          bunzip2 official.img.bz2
+          curl -fL "$IMG_URL" -o official.img.xz
+          echo "$IMG_MD5  official.img.xz" | md5sum -c -
+          xz -dc official.img.xz > official.img
           LOOP=$(sudo losetup -fP --show official.img)
           mkdir -p boot root cm4/modules cm4/firmware
           sudo mount "${LOOP}p1" boot
           sudo mount "${LOOP}p2" root
-          cp boot/kernel8.img cm4/vmlinuz
+
+          # Kernel image: ak-rex CM4 image ships kernel8.img (4K pages).
+          if   [ -f boot/kernel8.img ];     then cp boot/kernel8.img cm4/vmlinuz
+          elif [ -f boot/kernel8-cm4.img ]; then cp boot/kernel8-cm4.img cm4/vmlinuz
+          else K=$(ls boot/vmlinuz* boot/Image 2>/dev/null | head -1); test -n "$K"; cp "$K" cm4/vmlinuz
+          fi
           cp -a boot/. cm4/firmware/
+
+          # Kernel release: take the 7.1.4 module tree present in the image.
+          KVER=$(ls root/usr/lib/modules | grep '^7\.1\.4' | head -1)
+          test -n "$KVER"
+          echo "KVER=$KVER" >> "$GITHUB_ENV"
           cp -a "root/usr/lib/modules/$KVER" "cm4/modules/$KVER"
+
           mkdir -p cm4/fw-brcm cm4/fw-cypress
           cp -a root/usr/lib/firmware/brcm/. cm4/fw-brcm/ 2>/dev/null || cp -a root/lib/firmware/brcm/. cm4/fw-brcm/
           cp -a root/usr/lib/firmware/cypress/. cm4/fw-cypress/ 2>/dev/null || cp -a root/lib/firmware/cypress/. cm4/fw-cypress/
+
           sudo umount boot root
           sudo losetup -d "$LOOP"
-          rm -f official.img
+          rm -f official.img official.img.xz
           sudo chown -R "$(id -u):$(id -g)" cm4
 
       - run: sudo apt-get update && sudo apt-get install -y podman pigz pv
@@ -131,7 +149,6 @@ jobs:
           printf '/dev/mmcblk0p2 / ext4 defaults 0 1\n/dev/mmcblk0p1 /boot vfat defaults 0 2\n' \
             | sudo tee mnt/root/etc/fstab
           echo 'gpio=11=op,dh' | sudo tee -a mnt/boot/config.txt
-          sync
           sudo umount mnt/boot mnt/root
           sudo losetup -d "$LOOP"
           sudo rm -rf rootfs mnt
@@ -179,28 +196,40 @@ jobs:
         uses: actions/cache@v4
         with:
           path: cm4
-          key: cm4-parts-v3-${{ env.IMG_MD5 }}
+          key: cm4-parts-v4-akrex-${{ env.IMG_MD5 }}
 
-      - name: Download official image + extract parts
+      - name: Download ak-rex image + extract parts
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           set -eux
-          curl -fL "$IMG_URL" -o official.img.bz2
-          echo "$IMG_MD5  official.img.bz2" | md5sum -c -
-          bunzip2 official.img.bz2
+          curl -fL "$IMG_URL" -o official.img.xz
+          echo "$IMG_MD5  official.img.xz" | md5sum -c -
+          xz -dc official.img.xz > official.img
           LOOP=$(sudo losetup -fP --show official.img)
           mkdir -p boot root cm4/modules cm4/firmware
           sudo mount "${LOOP}p1" boot
           sudo mount "${LOOP}p2" root
-          cp boot/kernel8.img cm4/vmlinuz
+
+          # Kernel image: ak-rex CM4 image ships kernel8.img (4K pages).
+          if   [ -f boot/kernel8.img ];     then cp boot/kernel8.img cm4/vmlinuz
+          elif [ -f boot/kernel8-cm4.img ]; then cp boot/kernel8-cm4.img cm4/vmlinuz
+          else K=$(ls boot/vmlinuz* boot/Image 2>/dev/null | head -1); test -n "$K"; cp "$K" cm4/vmlinuz
+          fi
           cp -a boot/. cm4/firmware/
+
+          # Kernel release: take the 7.1.4 module tree present in the image.
+          KVER=$(ls root/usr/lib/modules | grep '^7\.1\.4' | head -1)
+          test -n "$KVER"
+          echo "KVER=$KVER" >> "$GITHUB_ENV"
           cp -a "root/usr/lib/modules/$KVER" "cm4/modules/$KVER"
+
           mkdir -p cm4/fw-brcm cm4/fw-cypress
           cp -a root/usr/lib/firmware/brcm/. cm4/fw-brcm/ 2>/dev/null || cp -a root/lib/firmware/brcm/. cm4/fw-brcm/
           cp -a root/usr/lib/firmware/cypress/. cm4/fw-cypress/ 2>/dev/null || cp -a root/lib/firmware/cypress/. cm4/fw-cypress/
+
           sudo umount boot root
           sudo losetup -d "$LOOP"
-          rm -f official.img
+          rm -f official.img official.img.xz
           sudo chown -R "$(id -u):$(id -g)" cm4
 
       - run: sudo apt-get update && sudo apt-get install -y podman pigz pv
@@ -263,6 +292,8 @@ jobs:
           sudo cp -r cm4/firmware/. esp/
           sudo cp u-boot.bin esp/u-boot.bin
           sudo rm -f esp/cmdline.txt
+          # NOTE: if the ak-rex config.txt ends inside a [cm5]/[pi5] section, prepend
+          # "[all]" before appending so these lines apply on the CM4.
           printf '\n# uConsole atomic: Pi firmware -> u-boot -> GRUB(EFI) -> ostree\nkernel=u-boot.bin\narm_64bit=1\nenable_uart=1\ngpio=11=op,dh\n' \
             | sudo tee -a esp/config.txt
           sync
